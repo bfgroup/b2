@@ -1458,6 +1458,8 @@ class basic-target : abstract-target
                         }
 
                         self.generated.$(property-set) = $(ur) $(result) ;
+
+                        targets.save-subvariant $(s) ;
                     }
                 }
             }
@@ -1830,4 +1832,14 @@ rule create-typed-target ( type : project : name : sources * : requirements * :
         : [ targets.main-target-default-build $(default-build) : $(project) ]
         : [ targets.main-target-usage-requirements $(usage-requirements) :
             $(project) ] ] ] ;
+}
+
+rule save-subvariant ( subvariant )
+{
+    .all-subvariants += $(subvariant) ;
+}
+
+ rule all-subvariants ( )
+{
+    return $(.all-subvariants) ;
 }

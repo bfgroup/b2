@@ -602,6 +602,10 @@ local rule should-clean-project ( project )
 }
 
 
+# dump as JSON every target-properties combination that was built
+args.add-arg dump-targets : --dump-targets : "Output a JSON dump of all targets" ;
+.dump-targets = [ args.get-arg dump-targets ] ;
+
 ################################################################################
 #
 # main()
@@ -1050,6 +1054,154 @@ local rule should-clean-project ( project )
             build-system.out-xml.collect
             build-system.out-xml.generate-action
             ;
+    }
+
+    if $(.dump-targets)
+    {
+        local rule print-all-targets ( output )
+        {
+            local db = [ class.new property-db ] ;
+            local tgt-counter = 0 ;
+
+            for local sub in [ targets.all-subvariants ]
+            {
+                for local file in [ $(sub).created-targets ]
+                {
+                    local other-sub = [ $(file).creating-subvariant ] ;
+                    if $(other-sub) != $(sub)
+                    {
+                        sub = $(other-sub) ;
+                    }
+                }
+
+                local ps = [ $(sub).build-properties ] ;
+                local ps-relevant = [ property-set.create [ $(ps).base-relevant ] ] ;
+                local tgt = [ $(sub).main-target ] ;
+                if $(.tgt-ps.$(tgt).$(ps-relevant))
+                {
+                    continue ;
+                }
+                .tgt-ps.$(tgt).$(ps-relevant) = 1 ;
+
+                $(db).emplace "[]" $(tgt-counter) id
+                    : [ full-target-id $(tgt) ]
+                    ;
+
+                if [ class.is-a $(tgt) : typed-target ]
+                {
+                    $(db).emplace "[]" $(tgt-counter) type : [ $(tgt).type ] ;
+                }
+                $(db).emplace "[]" $(tgt-counter) "class"
+                    : [ modules.peek $(tgt) : __class__ ]
+                    ;
+
+                add-property-set
+                      $(db)
+                    : "[]" $(tgt-counter) requirements
+                    : [ $(sub).build-properties ]
+                    ;
+
+                add-property-set
+                      $(db)
+                    : "[]" $(tgt-counter) usage-requirements
+                    : [ $(sub).usage-requirements ]
+                    ;
+
+                local item-counter = 0 ;
+                for local vtgt in [ $(sub).created-targets ]
+                {
+                    if ! [ $(vtgt).root ]
+                    {
+                        continue ;
+                    }
+
+                    local name = [ $(vtgt).actual-name ] ;
+                    $(db).emplace
+                          "[]" $(tgt-counter) artifacts "[]" $(item-counter)
+                        : [ path.root $(name:G=) [ $(vtgt).path ] ]
+                        ;
+                    item-counter = [ CALC $(item-counter) + 1 ] ;
+                }
+
+                item-counter = 0 ;
+                for local s in [ modules.peek $(tgt) : self.sources ] [ $(ps).dependency ]
+                {
+                    s = [ targets.resolve-reference $(s:G=) : [ $(tgt).project ] ] ;
+                    $(db).emplace
+                          "[]" $(tgt-counter) sources "[]" $(item-counter)
+                        : [ full-target-id $(s[1]) ]
+                        ;
+                    item-counter = [ CALC $(item-counter) + 1 ] ;
+                }
+
+                tgt-counter = [ CALC $(tgt-counter) + 1 ] ;
+            }
+
+            $(db).write-file $(output) ;
+            DELETE_MODULE $(db) ;
+        }
+
+        local rule full-project-id ( prj )
+        {
+            local name = [ $(prj).name ] ;
+            local attrs = [ project.attributes [ $(prj).project-module ] ] ;
+            local parent = "" ;
+            if [ $(attrs).is-jamroot ]
+            {
+                name = "." ;
+            }
+            else
+            {
+                name = "/$(name)" ;
+                parent = [ $(attrs).get parent-module ] ;
+                if $(parent)
+                {
+                    parent = [ full-project-id [ project.target $(parent) ] ] ;
+                    parent ?= "" ;
+                }
+            }
+            return "$(parent)$(name)" ;
+        }
+
+        local rule full-target-id ( tgt )
+        {
+            local name = [ $(tgt).name ] ;
+            local prj = [ full-project-id [ $(tgt).project ] ] ;
+            return $(prj)//$(name) ;
+        }
+
+        local rule add-property-set ( db : prefix * : ps )
+        {
+            local keys = [ class.new set ] ;
+            for local prop in [ $(ps).raw ]
+            {
+                local key = [ utility.ungrist $(prop:G) ] ;
+                $(keys).add $(key) ;
+                .$(ps).values.$(key) += $(prop:G=) ;
+            }
+
+            for local key in [ $(keys).list ]
+            {
+                local values = $(.$(ps).values.$(key)) ;
+                .$(ps).values.$(key) = ;
+                if $(values[2])
+                {
+                    local counter = 0 ;
+                    for local v in $(values)
+                    {
+                        $(db).emplace $(prefix) $(key) "[]" $(counter) : $(v) ;
+                        counter = [ CALC $(counter) + 1 ] ;
+                    }
+                }
+                else
+                {
+                    $(db).emplace $(prefix) $(key) : $(values) ;
+                }
+            }
+            DELETE_MODULE $(keys) ;
+        }
+
+        print-all-targets $(.dump-targets) ;
     }
 
     # The 'all' pseudo target is not strictly needed except in the case when we
