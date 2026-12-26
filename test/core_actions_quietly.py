@@ -60,4 +60,25 @@ t.run_build_system(["-ffile.jam", "-d1"], stdout="""\
 ...updated 2 targets...
 """)
 
+# The output of a quiet action is shown when the action fails.
+t.write("fail.jam", """\
+actions quietly .fail.
+{
+echo [$(<:B)] failure output
+exit 1
+}
+
+rule .fail.
+{
+    DEPENDS $(<) : $(>) ;
+}
+
+NOTFILE subtest ;
+.fail. subtest_a : subtest ;
+DEPENDS all : subtest_a ;
+""")
+
+t.run_build_system(["-ffail.jam", "-d1"], status=1)
+t.expect_output_lines("[[]subtest_a[]] failure output")
+
 t.cleanup()

@@ -472,6 +472,12 @@ void exec_wait()
         else
             rstat = EXEC_CMD_OK;
 
+        /* Report a failed command as such, so that the output of a failed
+         * "quietly" action is shown. A timeout stays reported as a timeout.
+         */
+        if ( exit_code && exit_reason != EXIT_TIMEOUT )
+            exit_reason = EXIT_FAIL;
+
         /* Call the callback, may call back to jam rule land. */
         (*cmdtab[ i ].func)( cmdtab[ i ].closure, rstat, &time,
             cmdtab[ i ].buffer_out->value, cmdtab[ i ].buffer_err->value,
